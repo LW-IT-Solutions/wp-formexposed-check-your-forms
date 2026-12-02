@@ -4,7 +4,7 @@ Tags: mainwp, contact form, spam, agency, monitoring
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,12 @@ A developer can point the extension at another formexposed installation (for exa
 formexposed.com terms of service: https://formexposed.com/en/legal/terms · privacy policy: https://formexposed.com/en/legal/privacy · legal notice: https://formexposed.com/en/legal/imprint
 
 == Changelog ==
+
+= 1.3.1 =
+* The dialog for removing the key fits on phones: its width now includes the padding.
+* "Risk of the sites": dots closer than 7 points move up a row instead of overlapping, also on phones.
+* Tiles with a two-line label keep their number on the same line as the other tiles.
+* The placeholder of a saved key is shorter, in the normal font and ends with an ellipsis when it does not fit.
 
 = 1.3.0 =
 * Key figures above the table: average risk, problems found, bots blocked in 30 days and checks older than 30 days; the numbers count up once (not with reduced motion).

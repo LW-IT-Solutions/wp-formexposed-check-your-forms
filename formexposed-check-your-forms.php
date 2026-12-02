@@ -3,7 +3,7 @@
  * Plugin Name:       formexposed – check your forms
  * Plugin URI:        https://formexposed.com/
  * Description:       Shows the contact form protection of all your MainWP child sites from formexposed.com: rating, risk score, last check, problems and blocked bots, with the report one click away.
- * Version:           1.3.0
+ * Version:           1.3.1
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            LW IT Solutions
@@ -29,7 +29,7 @@ if ( defined( 'FORMEXPOSED_MAINWP_FILE' ) ) {
 }
 
 define( 'FORMEXPOSED_MAINWP_FILE', __FILE__ );
-define( 'FORMEXPOSED_MAINWP_VERSION', '1.3.0' );
+define( 'FORMEXPOSED_MAINWP_VERSION', '1.3.1' );
 
 class Formexposed_MainWP {
 
@@ -505,10 +505,14 @@ class Formexposed_MainWP {
 				continue;
 			}
 			$score = min( 100, (int) $r['d']['score'] );
-			$slot  = (int) round( $score / 7 );
-			$level = isset( $taken[ $slot ] ) ? $taken[ $slot ] + 1 : 0;
-			$taken[ $slot ] = $level;
-			$dots[] = array( $i, $score, min( 3, $level ), $r );
+			// Dots closer than 7 points overlap on a phone (16 px dot on a ~300 px line), so such a dot moves
+			// one row up. Checked against every placed dot, not against fixed slots: 10 and 11 must not share a row.
+			$level = 0;
+			while ( $level < 3 && isset( $taken[ $level ] ) && self::near( $taken[ $level ], $score ) ) {
+				++$level;
+			}
+			$taken[ $level ][] = $score;
+			$dots[]            = array( $i, $score, $level, $r );
 		}
 		if ( ! $dots ) {
 			return;
@@ -534,6 +538,22 @@ class Formexposed_MainWP {
 			<div class="fxm-land-axis" aria-hidden="true"><span>0 · <?php esc_html_e( 'low risk', 'formexposed-check-your-forms' ); ?></span><span>50</span><span><?php esc_html_e( 'high risk', 'formexposed-check-your-forms' ); ?> · 100</span></div>
 		</section>
 		<?php
+	}
+
+	/**
+	 * Whether a score lies within 7 points of one of the given scores.
+	 *
+	 * @param int[] $scores Scores already on a row.
+	 * @param int   $score  Score to place.
+	 * @return bool
+	 */
+	private static function near( $scores, $score ) {
+		foreach ( $scores as $other ) {
+			if ( abs( $other - $score ) < 7 ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** First steps, shown until a key is saved. */
@@ -689,7 +709,7 @@ class Formexposed_MainWP {
 						<th scope="row"><label for="fxm-key"><?php esc_html_e( 'formexposed API key', 'formexposed-check-your-forms' ); ?></label></th>
 						<td>
 							<span class="fxm-key-field">
-								<input id="fxm-key" type="password" name="fxk" class="regular-text code" autocomplete="off" spellcheck="false" aria-describedby="fxm-key-help fxm-key-format" placeholder="<?php echo $has_key ? esc_attr__( 'saved - enter a new one to replace it', 'formexposed-check-your-forms' ) : 'fxk_...'; ?>">
+								<input id="fxm-key" type="password" name="fxk" class="regular-text code" autocomplete="off" spellcheck="false" aria-describedby="fxm-key-help fxm-key-format" placeholder="<?php echo $has_key ? esc_attr__( 'Saved – a new key replaces it', 'formexposed-check-your-forms' ) : 'fxk_...'; ?>">
 							</span>
 							<p class="fxm-key-format" id="fxm-key-format" aria-live="polite"></p>
 							<p class="description" id="fxm-key-help">
