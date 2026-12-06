@@ -3,7 +3,7 @@
  * Plugin Name:       formexposed – check your forms
  * Plugin URI:        https://formexposed.com/
  * Description:       Shows the contact form protection of all your MainWP child sites from formexposed.com: rating, risk score, last check, problems and blocked bots, with the report one click away.
- * Version:           1.3.1
+ * Version:           1.3.2
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            LW IT Solutions
@@ -29,7 +29,7 @@ if ( defined( 'FORMEXPOSED_MAINWP_FILE' ) ) {
 }
 
 define( 'FORMEXPOSED_MAINWP_FILE', __FILE__ );
-define( 'FORMEXPOSED_MAINWP_VERSION', '1.3.1' );
+define( 'FORMEXPOSED_MAINWP_VERSION', '1.3.2' );
 
 class Formexposed_MainWP {
 
@@ -175,8 +175,13 @@ class Formexposed_MainWP {
 		return $links;
 	}
 
+	/** Name of the message transient of the current user, so one admin does not see the notice of another. */
+	private static function msg_key() {
+		return self::MSG . '_' . get_current_user_id();
+	}
+
 	private static function message( $kind, $text ) {
-		set_transient( self::MSG, array( $kind, $text ), 120 );
+		set_transient( self::msg_key(), array( $kind, $text ), 120 );
 	}
 
 	public function save_key() {
@@ -327,7 +332,8 @@ class Formexposed_MainWP {
 				$by_host[ preg_replace( '/^www\./', '', strtolower( (string) $d['hostname'] ) ) ] = $d;
 			}
 		}
-		$rows = array();
+		$rows    = array();
+		$matched = array();
 		foreach ( (array) $sites as $s ) {
 			$h      = self::host_of( isset( $s['url'] ) ? $s['url'] : '' );
 			$rows[] = array(
@@ -335,6 +341,10 @@ class Formexposed_MainWP {
 				'host' => $h,
 				'd'    => isset( $by_host[ $h ] ) ? $by_host[ $h ] : null,
 			);
+			$matched[ $h ] = true;
+		}
+		// Removed only after the loop: several child sites on one host (sub-folder installs) all get the domain.
+		foreach ( array_keys( $matched ) as $h ) {
 			unset( $by_host[ $h ] );
 		}
 		foreach ( $by_host as $h => $d ) {
@@ -526,11 +536,11 @@ class Formexposed_MainWP {
 				<?php foreach ( $dots as $dot ) : ?>
 					<?php
 					$r     = $dot[3];
-					$label = isset( $levels[ $r['key'] ] ) ? $levels[ $r['key'] ][1] : '';
+					$label = isset( $levels[ $r['key'] ] ) ? $levels[ $r['key'] ][1] : __( 'Not checked yet', 'formexposed-check-your-forms' );
 					/* translators: 1: site name, 2: risk score from 0 to 100, 3: rating such as "Exposed" */
 					$text = sprintf( __( '%1$s: risk %2$d/100, %3$s', 'formexposed-check-your-forms' ), $r['name'], $dot[1], $label );
 					?>
-					<a class="fxm-land-dot fxm-tone-<?php echo esc_attr( $r['key'] . ( $dot[1] > 80 ? ' is-right' : ( $dot[1] < 15 ? ' is-left' : '' ) ) ); ?>" href="<?php echo esc_attr( '#fxm-site-' . $dot[0] ); ?>" style="<?php echo esc_attr( 'left:' . $dot[1] . '%;bottom:' . ( 10 + $dot[2] * 18 ) . 'px' ); ?>" aria-label="<?php echo esc_attr( $text ); ?>">
+					<a class="fxm-land-dot fxm-tone-<?php echo esc_attr( $r['key'] . ( $dot[1] > 80 ? ' is-right' : ( $dot[1] < 15 ? ' is-left' : '' ) ) ); ?>" href="<?php echo esc_url( '#fxm-site-' . $dot[0] ); ?>" style="<?php echo esc_attr( 'left:' . $dot[1] . '%;bottom:' . ( 10 + $dot[2] * 18 ) . 'px' ); ?>" aria-label="<?php echo esc_attr( $text ); ?>">
 						<span class="fxm-land-tip" aria-hidden="true"><strong><?php echo esc_html( $r['name'] ); ?></strong> <?php echo esc_html( sprintf( /* translators: %d: risk score from 0 to 100 */ __( 'Risk %d/100', 'formexposed-check-your-forms' ), $dot[1] ) ); ?></span>
 					</a>
 				<?php endforeach; ?>
@@ -577,8 +587,8 @@ class Formexposed_MainWP {
 		if ( $this->child_key ) {
 			do_action( 'mainwp_pageheader_extensions', FORMEXPOSED_MAINWP_FILE );
 		}
-		$msg = get_transient( self::MSG );
-		delete_transient( self::MSG );
+		$msg = get_transient( self::msg_key() );
+		delete_transient( self::msg_key() );
 		$domains = $this->domains();
 		$rows    = is_wp_error( $domains ) ? array() : $this->rows( $domains, $this->sites() );
 		$levels  = self::levels();
@@ -709,7 +719,7 @@ class Formexposed_MainWP {
 						<th scope="row"><label for="fxm-key"><?php esc_html_e( 'formexposed API key', 'formexposed-check-your-forms' ); ?></label></th>
 						<td>
 							<span class="fxm-key-field">
-								<input id="fxm-key" type="password" name="fxk" class="regular-text code" autocomplete="off" spellcheck="false" aria-describedby="fxm-key-help fxm-key-format" placeholder="<?php echo $has_key ? esc_attr__( 'Saved – a new key replaces it', 'formexposed-check-your-forms' ) : 'fxk_...'; ?>">
+								<input id="fxm-key" type="password" name="fxk" class="regular-text code" autocomplete="off" spellcheck="false" aria-describedby="fxm-key-help fxm-key-format" placeholder="<?php echo esc_attr( $has_key ? __( 'Saved – a new key replaces it', 'formexposed-check-your-forms' ) : 'fxk_...' ); ?>">
 							</span>
 							<p class="fxm-key-format" id="fxm-key-format" aria-live="polite"></p>
 							<p class="description" id="fxm-key-help">

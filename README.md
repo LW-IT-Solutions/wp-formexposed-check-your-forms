@@ -8,7 +8,7 @@ The contact form protection of all your MainWP child sites, from formexposed.com
 - The API key is checked before it is saved; errors are explained in plain words
 - Without MainWP it works as a plain overview under Settings > formexposed portfolio
 
-For agencies with a formexposed Business plan. Requires WordPress 6.2 and PHP 7.4. Details in [readme.txt](readme.txt).
+Needs an account on formexposed.com with the paid Business plan (it includes the API). Requires WordPress 6.2 and PHP 7.4. Details in [readme.txt](readme.txt).
 
 ## License
 

@@ -12,6 +12,10 @@ function formexposed_mainwp_uninstall_site() {
 	delete_option( 'formexposed_mainwp_key' );
 	delete_transient( 'formexposed_mainwp_domains' );
 	delete_transient( 'formexposed_mainwp_msg' );
+	// The notice after saving is kept per user (two minutes) since 1.3.2.
+	foreach ( get_users( array( 'capability' => 'manage_options', 'fields' => 'ID' ) ) as $formexposed_mainwp_user ) {
+		delete_transient( 'formexposed_mainwp_msg_' . (int) $formexposed_mainwp_user );
+	}
 }
 
 if ( is_multisite() ) {

@@ -2,9 +2,9 @@
 Contributors: lwitsolutions
 Tags: mainwp, contact form, spam, agency, monitoring
 Requires at least: 6.2
-Tested up to: 7.2
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,12 +12,13 @@ The contact form protection of all your MainWP child sites, from formexposed.com
 
 == Description ==
 
-For agencies with a formexposed Business plan. The extension lists every child site of your MainWP dashboard with its formexposed rating (Exposed / Partially protected / Protected / No contact form found), risk score, date of the last check, number of problems and bots blocked in the last 30 days - and a link to the full report.
+A MainWP dashboard extension for the formexposed service of LW IT Solutions. It needs an account on formexposed.com with the paid Business plan, which includes the API; without an API key it shows only the setup steps. The extension lists every child site of your MainWP dashboard with its formexposed rating (Exposed / Partially protected / Protected / No contact form found), risk score, date of the last check, number of problems and bots blocked in the last 30 days - and a link to the full report.
 
 * A summary on top: how many sites are exposed, partially protected, protected, and how many child sites are not in formexposed yet.
 * Sites that are not in formexposed yet are marked. Add them under Agency → Import on formexposed.com, or connect them with the rollout code of the formexposed plugin: `wp formexposed connect fxc_...`.
 * Sites that formexposed checks but that are not child sites of this dashboard are listed too ("not in MainWP").
 * The API key is checked before it is saved; errors (revoked key, no Business plan, rate limit) are explained in plain words.
+* Search, sorting by column, filter tiles and a CSV export of the rows shown, all in the browser.
 
 Without MainWP the extension works as a plain overview under Settings → formexposed portfolio.
 
@@ -29,15 +30,31 @@ The checks themselves run on formexposed.com. To protect the forms of a site, in
 2. Create an API key on formexposed.com under Agency → API (Business plan).
 3. Open MainWP → Extensions → formexposed (or Settings → formexposed portfolio without MainWP), enter the key and click "Check and save the key".
 
+= How to use =
+
+1. Open MainWP → Extensions → formexposed. Without MainWP the page is Settings → formexposed portfolio.
+2. Until a key is saved, the page shows three first steps and the "API key" box. Paste the key (fxk_ followed by 40 characters) into "formexposed API key" and click "Check and save the key". The key is tested with formexposed.com first; a notice says whether it was accepted and how many sites the account has.
+3. The page then shows the summary tiles (one per rating, plus child sites that are not in formexposed), the key figures, "Risk of the sites" (one dot per checked site from low to high risk) and the table with one row per site.
+4. Click a tile to filter the table, type / to jump to the search field, click a column heading to sort. "Export CSV" saves the rows shown, the small button next to a host name copies it, and "Report" opens the full report of the site on formexposed.com in a new tab.
+5. "Refresh now" fetches the list again before the 10 minutes are over. "Check and replace the key" changes the key, "Remove the key" deletes it from this dashboard after a confirmation dialog.
+
 == Frequently Asked Questions ==
 
 = Does the extension change anything on my child sites? =
 
-No. It only reads the results from formexposed.com and shows them in your dashboard. It does not talk to your child sites.
+No. It reads the results from formexposed.com and shows them in your dashboard. It does not contact your child sites.
 
 = How are child sites matched with formexposed? =
 
-By host name, without "www.". The list of your child sites never leaves your dashboard; the matching happens here.
+By host name, without "www.". The matching happens in your dashboard; the list of your child sites is not sent to formexposed.com.
+
+= What do the ratings and the risk score mean? =
+
+The rating comes from the last check on formexposed.com: Exposed, Partially protected, Protected or No contact form found. "Not checked yet" means formexposed.com has no result for the site yet. The risk score runs from 0 to 100; a higher score means a higher risk.
+
+= Is the Business plan free? =
+
+No. The API that this extension reads is part of the paid Business plan of formexposed.com. The plans are described on https://formexposed.com/.
 
 = How fresh is the list? =
 
@@ -63,6 +80,12 @@ A developer can point the extension at another formexposed installation (for exa
 formexposed.com terms of service: https://formexposed.com/en/legal/terms · privacy policy: https://formexposed.com/en/legal/privacy · legal notice: https://formexposed.com/en/legal/imprint
 
 == Changelog ==
+
+= 1.3.2 =
+* Several child sites on the same host (for example sub-folder installs) all show the formexposed result, not only the first one.
+* The notice after saving or removing the key is kept per user.
+* A dot on the risk line without a known rating names "Not checked yet" for screen readers.
+* Readme: the paid Business plan is named, plus a "How to use" section and an FAQ about the ratings.
 
 = 1.3.1 =
 * The dialog for removing the key fits on phones: its width now includes the padding.
