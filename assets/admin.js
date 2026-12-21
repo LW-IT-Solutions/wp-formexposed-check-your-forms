@@ -1,5 +1,6 @@
-/* formexposed - check your forms: filters the table, shows the key while typing and asks before the key
-   is removed. Runs only on the page of the extension and sends nothing anywhere. */
+/* formexposed - check your forms: filters, sorts and exports the table, shows the key while typing and asks
+   before the key is removed. Runs only on the page of the extension and sends nothing anywhere; the only
+   things it keeps are the chosen sort order (in this browser) and the filter in the address (#fxm-filter-…). */
 ( function () {
 	'use strict';
 	var text = window.formexposedMainwp || {};
@@ -8,17 +9,48 @@
 		return;
 	}
 	wrap.classList.add( 'fxm-js' );
+	var still = window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+	var input = document.getElementById( 'fxm-key' );
 
-	/* Filter by the summary tiles. */
+	function el( tag, className, content ) {
+		var node = document.createElement( tag );
+		if ( className ) {
+			node.className = className;
+		}
+		if ( undefined !== content ) {
+			node.textContent = content;
+		}
+		return node;
+	}
+	function icon( name ) {
+		var node = el( 'span', 'dashicons ' + name );
+		node.setAttribute( 'aria-hidden', 'true' );
+		return node;
+	}
+
+	/* Links to the key field ("Enter the API key", "Go to the API key") also put the cursor into it. */
+	Array.prototype.forEach.call( wrap.querySelectorAll( '[data-fxm-focus-key]' ), function ( link ) {
+		link.addEventListener( 'click', function ( event ) {
+			if ( ! input ) {
+				return;
+			}
+			event.preventDefault();
+			input.scrollIntoView( { behavior: still ? 'auto' : 'smooth', block: 'center' } );
+			input.focus( { preventScroll: true } );
+		} );
+	} );
+
+	/* Filter by the summary tiles and the search field. */
 	var tiles = wrap.querySelectorAll( '[data-fxm-filter]' );
 	var rows = wrap.querySelectorAll( 'tr[data-fxm-level]' );
 	var shown = wrap.querySelector( '[data-fxm-shown]' );
 	var current = 'all';
 	var term = '';
 	var noMatch = null;
+	var said = 0;
 	// Marks the search term in the site name and host name of a row (text nodes only).
 	function mark( row ) {
-		Array.prototype.forEach.call( row.querySelectorAll( '.fxm-site strong, .fxm-site .fxm-host' ), function ( node ) {
+		Array.prototype.forEach.call( row.querySelectorAll( '.fxm-site-name, .fxm-site .fxm-host' ), function ( node ) {
 			var plain = node.getAttribute( 'data-fxm-plain' );
 			if ( null === plain ) {
 				plain = node.textContent;
@@ -30,20 +62,25 @@
 				node.textContent = plain;
 				return;
 			}
-			var hit = document.createElement( 'mark' );
-			hit.className = 'fxm-hit';
-			hit.textContent = plain.slice( at, at + term.length );
 			node.appendChild( document.createTextNode( plain.slice( 0, at ) ) );
-			node.appendChild( hit );
+			node.appendChild( el( 'mark', 'fxm-hit', plain.slice( at, at + term.length ) ) );
 			node.appendChild( document.createTextNode( plain.slice( at + term.length ) ) );
 		} );
 	}
-	function filter( level ) {
+	// Search covers the site name, host name, workspace, rating and monitoring.
+	function words( row ) {
+		return [ 'name', 'host', 'space', 'label', 'monitoring' ].map( function ( key ) {
+			return row.getAttribute( 'data-fxm-' + key ) || '';
+		} ).join( ' ' ).toLowerCase();
+	}
+	function filter( level, quiet ) {
 		var n = 0;
+		if ( 'all' !== level && ! wrap.querySelector( '[data-fxm-filter="' + level + '"]' ) ) {
+			level = 'all';
+		}
 		current = level;
 		rows.forEach( function ( row ) {
-			var words = ( ( row.getAttribute( 'data-fxm-name' ) || '' ) + ' ' + ( row.getAttribute( 'data-fxm-host' ) || '' ) ).toLowerCase();
-			var show = ( 'all' === level || row.getAttribute( 'data-fxm-level' ) === level ) && ( ! term || words.indexOf( term ) >= 0 );
+			var show = ( 'all' === level || row.getAttribute( 'data-fxm-level' ) === level ) && ( ! term || words( row ).indexOf( term ) >= 0 );
 			row.hidden = ! show;
 			n += show ? 1 : 0;
 			mark( row );
@@ -55,33 +92,76 @@
 			tile.setAttribute( 'aria-pressed', tile.getAttribute( 'data-fxm-filter' ) === level ? 'true' : 'false' );
 		} );
 		if ( shown && text.shown ) {
-			shown.textContent = text.shown.replace( '%1$d', String( n ) ).replace( '%2$d', String( rows.length ) );
+			// The status is a live region: while typing it is said once, after a short pause.
+			window.clearTimeout( said );
+			var sentence = text.shown.replace( '%1$d', String( n ) ).replace( '%2$d', String( rows.length ) );
+			if ( quiet ) {
+				shown.textContent = sentence;
+			} else {
+				said = window.setTimeout( function () {
+					shown.textContent = sentence;
+				}, 400 );
+			}
+		}
+	}
+	// The chosen tile stays in the address, so a reload or a shared link shows the same rows.
+	function remember( level ) {
+		if ( window.history && window.history.replaceState ) {
+			var url = window.location.href.split( '#' )[ 0 ] + ( 'all' === level ? '' : '#fxm-filter-' + level );
+			window.history.replaceState( null, '', url );
 		}
 	}
 	tiles.forEach( function ( tile ) {
 		tile.addEventListener( 'click', function () {
 			var level = tile.getAttribute( 'data-fxm-filter' );
-			filter( 'true' === tile.getAttribute( 'aria-pressed' ) && 'all' !== level ? 'all' : level );
+			level = 'true' === tile.getAttribute( 'aria-pressed' ) && 'all' !== level ? 'all' : level;
+			filter( level );
+			remember( level );
 		} );
 	} );
 	if ( rows.length ) {
-		filter( 'all' );
+		// A link from the MainWP widget ends with #fxm-filter-exposed and so on.
+		var start = /^#fxm-filter-([a-z_]+)$/.exec( window.location.hash || '' );
+		filter( start ? start[ 1 ] : 'all', true );
 	}
 
-	/* Show or hide the key, and say whether its form is right. */
-	var input = document.getElementById( 'fxm-key' );
+	/* Show or hide the key, say whether its form is right, and show that the check is running. */
 	var format = document.getElementById( 'fxm-key-format' );
+	var form = wrap.querySelector( '[data-fxm-key-form]' );
+	var remove = wrap.querySelector( '[data-fxm-remove]' );
+	var save = wrap.querySelector( '[data-fxm-save]' );
+	var saveText = save ? save.textContent : '';
+	function keyOk( value ) {
+		return /^fxk_[a-f0-9]{40}$/.test( value.trim().toLowerCase() );
+	}
+	function sayFormat() {
+		var value = input.value.trim();
+		if ( ! format ) {
+			return;
+		}
+		if ( '' === value ) {
+			format.textContent = '';
+			format.className = 'fxm-key-format';
+			input.removeAttribute( 'aria-invalid' );
+			return;
+		}
+		var ok = keyOk( value );
+		format.textContent = ok ? text.formOk : text.format;
+		format.className = 'fxm-key-format ' + ( ok ? 'is-good' : 'is-bad' );
+		if ( ok ) {
+			input.removeAttribute( 'aria-invalid' );
+		} else {
+			input.setAttribute( 'aria-invalid', 'true' );
+		}
+	}
 	if ( input && input.parentNode ) {
-		var toggle = document.createElement( 'button' );
+		var toggle = el( 'button', 'button fxm-key-toggle' );
 		toggle.type = 'button';
-		toggle.className = 'button fxm-key-toggle';
 		toggle.setAttribute( 'aria-controls', 'fxm-key' );
 		toggle.setAttribute( 'aria-pressed', 'false' );
 		toggle.setAttribute( 'aria-label', text.show || '' );
 		toggle.title = text.show || '';
-		var eye = document.createElement( 'span' );
-		eye.className = 'dashicons dashicons-visibility';
-		eye.setAttribute( 'aria-hidden', 'true' );
+		var eye = icon( 'dashicons-visibility' );
 		toggle.appendChild( eye );
 		input.parentNode.appendChild( toggle );
 		toggle.addEventListener( 'click', function () {
@@ -92,24 +172,70 @@
 			toggle.title = visible ? text.hide : text.show;
 			eye.className = 'dashicons ' + ( visible ? 'dashicons-hidden' : 'dashicons-visibility' );
 		} );
-		input.addEventListener( 'input', function () {
+		input.addEventListener( 'input', sayFormat );
+	}
+	var confirmed = false;
+	if ( form && input ) {
+		form.addEventListener( 'submit', function ( event ) {
+			var by = event.submitter || document.activeElement;
+			if ( remove && by === remove ) {
+				return;
+			}
 			var value = input.value.trim();
-			if ( ! format ) {
+			if ( '' !== value && ! keyOk( value ) ) {
+				// Wrong format: stay on the page and say why, instead of a round trip to the server.
+				event.preventDefault();
+				sayFormat();
+				input.focus();
 				return;
 			}
-			if ( '' === value ) {
-				format.textContent = '';
-				format.className = 'fxm-key-format';
-				return;
+			if ( save && '' !== value ) {
+				window.setTimeout( function () {
+					save.disabled = true;
+				}, 0 );
+				save.setAttribute( 'aria-busy', 'true' );
+				save.textContent = text.checking || saveText;
 			}
-			var ok = /^fxk_[a-f0-9]{40}$/.test( value );
-			format.textContent = ok ? text.formOk : text.format;
-			format.className = 'fxm-key-format ' + ( ok ? 'is-good' : 'is-bad' );
 		} );
 	}
 
-	/* 1.3.0: count-up of the key figures, search, sorting, CSV export, copying host names, jumps from the risk line. */
-	var still = window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+	/* "Refresh now": the button shows that the list is being fetched. */
+	var refreshButton = wrap.querySelector( '[data-fxm-refresh]' );
+	var refreshLabel = refreshButton ? refreshButton.querySelector( '.fxm-refresh-text' ) : null;
+	var refreshText = refreshLabel ? refreshLabel.textContent : '';
+	if ( refreshButton && refreshButton.form ) {
+		refreshButton.form.addEventListener( 'submit', function () {
+			window.setTimeout( function () {
+				refreshButton.disabled = true;
+			}, 0 );
+			refreshButton.setAttribute( 'aria-busy', 'true' );
+			refreshButton.classList.add( 'is-busy' );
+			if ( refreshLabel && text.refreshing ) {
+				refreshLabel.textContent = text.refreshing;
+			}
+		} );
+	}
+	// Back to this page from the browser cache: the buttons work again.
+	window.addEventListener( 'pageshow', function ( event ) {
+		if ( ! event.persisted ) {
+			return;
+		}
+		if ( save ) {
+			save.disabled = false;
+			save.removeAttribute( 'aria-busy' );
+			save.textContent = saveText;
+		}
+		if ( refreshButton ) {
+			refreshButton.disabled = false;
+			refreshButton.removeAttribute( 'aria-busy' );
+			refreshButton.classList.remove( 'is-busy' );
+			if ( refreshLabel ) {
+				refreshLabel.textContent = refreshText;
+			}
+		}
+	} );
+
+	/* Count-up of the key figures (not with reduced motion). */
 	var numbers = window.Intl && Intl.NumberFormat ? new Intl.NumberFormat( document.documentElement.lang || undefined ) : null;
 	if ( ! still && window.requestAnimationFrame ) {
 		Array.prototype.forEach.call( wrap.querySelectorAll( '[data-fxm-count]' ), function ( node ) {
@@ -118,10 +244,10 @@
 			if ( ! target || target < 10 ) {
 				return;
 			}
-			var start = null;
+			var begin = null;
 			function step( now ) {
-				start = start || now;
-				var p = Math.min( 1, ( now - start ) / 800 );
+				begin = begin || now;
+				var p = Math.min( 1, ( now - begin ) / 800 );
 				var v = Math.round( target * ( 1 - Math.pow( 1 - p, 3 ) ) );
 				node.textContent = p < 1 ? ( numbers ? numbers.format( v ) : String( v ) ) : final;
 				if ( p < 1 ) {
@@ -135,30 +261,25 @@
 
 	var toolbar = wrap.querySelector( '.fxm-toolbar' );
 	var table = wrap.querySelector( '.fxm-table' );
+	var live = el( 'span', 'screen-reader-text' );
+	live.setAttribute( 'aria-live', 'polite' );
+	wrap.appendChild( live );
 	if ( toolbar && table && rows.length ) {
 		// Search with "/" as shortcut.
-		var label = document.createElement( 'label' );
-		label.className = 'fxm-search';
-		var icon = document.createElement( 'span' );
-		icon.className = 'dashicons dashicons-search';
-		icon.setAttribute( 'aria-hidden', 'true' );
-		var search = document.createElement( 'input' );
+		var label = el( 'label', 'fxm-search' );
+		var search = el( 'input' );
 		search.type = 'search';
 		search.placeholder = text.search || '';
 		search.setAttribute( 'aria-label', text.search || '' );
 		search.setAttribute( 'aria-keyshortcuts', '/' );
 		search.autocomplete = 'off';
-		var kbd = document.createElement( 'kbd' );
-		kbd.className = 'fxm-kbd';
+		var kbd = el( 'kbd', 'fxm-kbd', '/' );
 		kbd.setAttribute( 'aria-hidden', 'true' );
-		kbd.textContent = '/';
-		label.appendChild( icon );
+		label.appendChild( icon( 'dashicons-search' ) );
 		label.appendChild( search );
 		label.appendChild( kbd );
 		toolbar.insertBefore( label, toolbar.firstChild );
-		noMatch = document.createElement( 'p' );
-		noMatch.className = 'fxm-nomatch';
-		noMatch.textContent = text.noMatch || '';
+		noMatch = el( 'p', 'fxm-nomatch', text.noMatch || '' );
 		noMatch.hidden = true;
 		table.parentNode.parentNode.insertBefore( noMatch, table.parentNode.nextSibling );
 		search.addEventListener( 'input', function () {
@@ -181,60 +302,102 @@
 			}
 		} );
 
-		// Sorting by a click on a column heading.
+		// Sorting by a click on a column heading, or with the list on phones (where the headings are hidden).
 		var tbody = table.tBodies[ 0 ];
 		var keys = [ 'name', 'score', 'time', 'problems', 'bots' ];
-		Array.prototype.forEach.call( table.tHead.rows[ 0 ].cells, function ( th, index ) {
+		var heads = table.tHead.rows[ 0 ].cells;
+		var store = null;
+		try {
+			store = window.localStorage;
+		} catch ( e ) {
+			store = null;
+		}
+		var picker = el( 'select', 'fxm-sort-select' );
+		picker.setAttribute( 'aria-label', text.sortLabel || '' );
+		picker.appendChild( el( 'option', '', text.sortLabel || '' ) ).value = '';
+		function nameOf( index ) {
+			return heads[ index ].getAttribute( 'data-fxm-sortlabel' ) || heads[ index ].getAttribute( 'data-fxm-title' ) || heads[ index ].textContent.trim();
+		}
+		function sortBy( index, down, announce ) {
+			var key = keys[ index ];
+			Array.prototype.forEach.call( heads, function ( other ) {
+				other.removeAttribute( 'aria-sort' );
+			} );
+			heads[ index ].setAttribute( 'aria-sort', down ? 'descending' : 'ascending' );
+			var list = Array.prototype.slice.call( tbody.querySelectorAll( 'tr[data-fxm-level]' ) );
+			list.sort( function ( a, b ) {
+				var x = a.getAttribute( 'data-fxm-' + key ) || '';
+				var y = b.getAttribute( 'data-fxm-' + key ) || '';
+				if ( 'name' === key ) {
+					return ( down ? -1 : 1 ) * x.localeCompare( y );
+				}
+				if ( '' === x || '' === y ) {
+					return '' === x ? ( '' === y ? 0 : 1 ) : -1; // rows without a value stay at the end
+				}
+				return ( down ? -1 : 1 ) * ( parseFloat( x ) - parseFloat( y ) );
+			} );
+			list.forEach( function ( row ) {
+				tbody.appendChild( row );
+			} );
+			picker.value = key + ( down ? ':desc' : ':asc' );
+			if ( store ) {
+				try {
+					store.setItem( 'formexposedMainwpSort', picker.value );
+				} catch ( e ) {
+					// Storage full or switched off: the order is just not kept.
+				}
+			}
+			if ( announce ) {
+				live.textContent = ( ( down ? text.sortedDesc : text.sortedAsc ) || '%s' ).replace( '%s', nameOf( index ) );
+			}
+		}
+		Array.prototype.forEach.call( heads, function ( th, index ) {
 			var key = keys[ index ];
 			if ( ! key ) {
 				return;
 			}
-			var button = document.createElement( 'button' );
+			var title = th.textContent.trim();
+			th.setAttribute( 'data-fxm-title', title );
+			var button = el( 'button', 'fxm-sort', title );
 			button.type = 'button';
-			button.className = 'fxm-sort';
-			button.textContent = th.textContent.trim();
-			button.setAttribute( 'aria-label', ( text.sortBy || '%s' ).replace( '%s', th.textContent.trim() ) );
-			var arrow = document.createElement( 'span' );
-			arrow.className = 'fxm-sort-arrow';
+			button.setAttribute( 'aria-label', ( text.sortBy || '%s' ).replace( '%s', nameOf( index ) ) );
+			var arrow = el( 'span', 'fxm-sort-arrow' );
 			arrow.setAttribute( 'aria-hidden', 'true' );
 			button.appendChild( arrow );
 			th.textContent = '';
 			th.appendChild( button );
 			button.addEventListener( 'click', function () {
-				var down = 'descending' !== th.getAttribute( 'aria-sort' ) && 'name' !== key ? true : 'ascending' === th.getAttribute( 'aria-sort' );
-				Array.prototype.forEach.call( table.tHead.rows[ 0 ].cells, function ( other ) {
-					other.removeAttribute( 'aria-sort' );
-				} );
-				th.setAttribute( 'aria-sort', down ? 'descending' : 'ascending' );
-				var list = Array.prototype.slice.call( tbody.querySelectorAll( 'tr[data-fxm-level]' ) );
-				list.sort( function ( a, b ) {
-					var x = a.getAttribute( 'data-fxm-' + key ) || '';
-					var y = b.getAttribute( 'data-fxm-' + key ) || '';
-					if ( 'name' === key ) {
-						return ( down ? -1 : 1 ) * x.localeCompare( y );
-					}
-					if ( '' === x || '' === y ) {
-						return '' === x ? ( '' === y ? 0 : 1 ) : -1; // rows without a value stay at the end
-					}
-					return ( down ? -1 : 1 ) * ( parseFloat( x ) - parseFloat( y ) );
-				} );
-				list.forEach( function ( row ) {
-					tbody.appendChild( row );
-				} );
+				var now = th.getAttribute( 'aria-sort' );
+				var down = now ? 'ascending' === now : 'name' !== key;
+				sortBy( index, down, true );
+			} );
+			[ 'asc', 'desc' ].forEach( function ( dir ) {
+				var option = el( 'option', '', nameOf( index ) + ( 'asc' === dir ? ' ↑' : ' ↓' ) );
+				option.value = key + ':' + dir;
+				picker.appendChild( option );
 			} );
 		} );
+		picker.addEventListener( 'change', function () {
+			var parts = picker.value.split( ':' );
+			var index = keys.indexOf( parts[ 0 ] );
+			if ( index >= 0 ) {
+				sortBy( index, 'desc' === parts[ 1 ], true );
+			}
+		} );
+		toolbar.insertBefore( picker, label.nextSibling );
+		var saved = store ? store.getItem( 'formexposedMainwpSort' ) : null;
+		if ( saved && /^[a-z]+:(asc|desc)$/.test( saved ) && keys.indexOf( saved.split( ':' )[ 0 ] ) >= 0 ) {
+			sortBy( keys.indexOf( saved.split( ':' )[ 0 ] ), 'desc' === saved.split( ':' )[ 1 ], false );
+		}
 
 		// CSV of the rows shown, built in the browser.
-		var csv = document.createElement( 'button' );
+		var csv = el( 'button', 'button fxm-csv' );
 		csv.type = 'button';
-		csv.className = 'button fxm-csv';
-		var csvIcon = document.createElement( 'span' );
-		csvIcon.className = 'dashicons dashicons-download';
-		csvIcon.setAttribute( 'aria-hidden', 'true' );
-		csv.appendChild( csvIcon );
+		csv.appendChild( icon( 'dashicons-download' ) );
 		csv.appendChild( document.createTextNode( ' ' + ( text.csv || 'CSV' ) ) );
 		toolbar.appendChild( csv );
 		csv.addEventListener( 'click', function () {
+			var withMainwp = '1' === wrap.getAttribute( 'data-fxm-mainwp' );
 			function cell( value ) {
 				var v = String( null === value || undefined === value ? '' : value );
 				if ( /^[=+\-@\t\r]/.test( v ) ) {
@@ -242,27 +405,35 @@
 				}
 				return '"' + v.replace( /"/g, '""' ) + '"';
 			}
-			var lines = [ ( text.csvHead || [] ).map( cell ).join( ',' ) ];
+			function line( values ) {
+				if ( ! withMainwp ) {
+					values.splice( 3, 1 ); // the column "In MainWP" only with MainWP
+				}
+				return values.map( cell ).join( ',' );
+			}
+			var lines = [ line( ( text.csvHead || [] ).slice() ) ];
 			Array.prototype.forEach.call( tbody.querySelectorAll( 'tr[data-fxm-level]' ), function ( row ) {
 				if ( row.hidden ) {
 					return;
 				}
-				var badge = row.cells[ 1 ] ? row.cells[ 1 ].querySelector( '.fxm-badge' ) : null;
 				var link = row.querySelector( '.fxm-report a' );
 				var time = parseInt( row.getAttribute( 'data-fxm-time' ), 10 );
-				lines.push( [
+				lines.push( line( [
 					row.getAttribute( 'data-fxm-name' ),
 					row.getAttribute( 'data-fxm-host' ),
-					badge ? badge.textContent.trim() : '',
+					row.getAttribute( 'data-fxm-space' ),
+					'1' === row.getAttribute( 'data-fxm-in-mainwp' ) ? text.yes : text.no,
+					row.getAttribute( 'data-fxm-label' ),
 					row.getAttribute( 'data-fxm-score' ),
 					time ? new Date( time * 1000 ).toISOString().slice( 0, 10 ) : '',
+					row.getAttribute( 'data-fxm-monitoring' ),
 					row.getAttribute( 'data-fxm-problems' ),
 					row.getAttribute( 'data-fxm-bots' ),
 					link ? link.href : '',
-				].map( cell ).join( ',' ) );
+				] ) );
 			} );
 			var blob = new Blob( [ '\ufeff' + lines.join( '\r\n' ) ], { type: 'text/csv;charset=utf-8' } );
-			var a = document.createElement( 'a' );
+			var a = el( 'a' );
 			a.href = URL.createObjectURL( blob );
 			a.download = 'formexposed-portfolio-' + new Date().toISOString().slice( 0, 10 ) + '.csv';
 			document.body.appendChild( a );
@@ -275,19 +446,12 @@
 
 		// Copy a host name.
 		if ( navigator.clipboard && window.isSecureContext ) {
-			var live = document.createElement( 'span' );
-			live.className = 'screen-reader-text';
-			live.setAttribute( 'aria-live', 'polite' );
-			wrap.appendChild( live );
 			Array.prototype.forEach.call( tbody.querySelectorAll( '.fxm-site .fxm-host' ), function ( host ) {
-				var copy = document.createElement( 'button' );
+				var copy = el( 'button', 'fxm-copy' );
 				copy.type = 'button';
-				copy.className = 'fxm-copy';
 				copy.title = text.copy || '';
 				copy.setAttribute( 'aria-label', ( text.copy || '' ) + ': ' + host.textContent );
-				var ic = document.createElement( 'span' );
-				ic.className = 'dashicons dashicons-admin-page';
-				ic.setAttribute( 'aria-hidden', 'true' );
+				var ic = icon( 'dashicons-admin-page' );
 				copy.appendChild( ic );
 				host.parentNode.insertBefore( copy, host.nextSibling );
 				copy.addEventListener( 'click', function () {
@@ -315,12 +479,13 @@
 		}
 		event.preventDefault();
 		if ( row.hidden ) {
-			if ( noMatch ) {
-				var field = wrap.querySelector( '.fxm-search input' );
+			var field = wrap.querySelector( '.fxm-search input' );
+			if ( field ) {
 				field.value = '';
-				term = '';
 			}
-			filter( 'all' );
+			term = '';
+			filter( 'all', true );
+			remember( 'all' );
 		}
 		row.scrollIntoView( { behavior: still ? 'auto' : 'smooth', block: 'center' } );
 		row.classList.remove( 'fxm-flash' );
@@ -332,22 +497,9 @@
 		}
 	} );
 
-	/* Removing the key: own dialog instead of a browser prompt. */
-	var remove = wrap.querySelector( '[data-fxm-remove]' );
-	var form = wrap.querySelector( '[data-fxm-key-form]' );
-	var confirmed = false;
+	/* Removing the key: own dialog instead of a browser prompt. Esc, a click outside and "Cancel" close it. */
 	if ( ! remove || ! form || 'function' !== typeof HTMLDialogElement ) {
 		return;
-	}
-	function el( tag, className, content ) {
-		var node = document.createElement( tag );
-		if ( className ) {
-			node.className = className;
-		}
-		if ( undefined !== content ) {
-			node.textContent = content;
-		}
-		return node;
 	}
 	remove.addEventListener( 'click', function ( event ) {
 		if ( confirmed ) {
@@ -377,6 +529,16 @@
 		} );
 		ok.addEventListener( 'click', function () {
 			dialog.close( 'ok' );
+		} );
+		// A click on the dark backdrop (outside the box) is the same as "Cancel".
+		dialog.addEventListener( 'click', function ( e ) {
+			if ( e.target !== dialog ) {
+				return;
+			}
+			var box = dialog.getBoundingClientRect();
+			if ( e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom ) {
+				dialog.close( 'cancel' );
+			}
 		} );
 		// Tab stays inside the dialog: from the last button back to the first and the other way.
 		dialog.addEventListener( 'keydown', function ( e ) {
