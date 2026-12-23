@@ -62,6 +62,7 @@ class Formexposed_MainWP {
 		add_filter( 'plugin_action_links_' . plugin_basename( FORMEXPOSED_MAINWP_FILE ), array( $this, 'action_links' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'styles' ) );
 		add_action( 'current_screen', array( $this, 'help' ) );
+		add_action( 'mainwp_help_sidebar_content', array( $this, 'mainwp_help' ) );
 		// MainWP: a widget on the Operations page and on the page of a child site, and a column in Manage Sites.
 		// All three only read the list that the page of the extension stored; they never send a request themselves.
 		add_filter( 'mainwp_getmetaboxes', array( $this, 'widgets' ), 10, 2 );
@@ -196,15 +197,12 @@ class Formexposed_MainWP {
 	}
 
 	/**
-	 * Help tabs on the page of the extension: what the page shows, how sites are matched, what is stored.
+	 * Help topics of the page: what the page shows, how sites are matched, what is stored.
 	 *
-	 * @param WP_Screen $screen Current screen.
+	 * @return array[] Title and paragraphs (plain text) by topic id.
 	 */
-	public function help( $screen ) {
-		if ( ! is_object( $screen ) || ! isset( $screen->id ) || ! self::is_own_page( $screen->id ) || ! method_exists( $screen, 'add_help_tab' ) ) {
-			return;
-		}
-		$tabs = array(
+	private static function help_topics() {
+		return array(
 			'fxm-help-page'    => array(
 				__( 'Overview', 'formexposed-check-your-forms' ),
 				array(
@@ -235,7 +233,18 @@ class Formexposed_MainWP {
 				),
 			),
 		);
-		foreach ( $tabs as $id => $tab ) {
+	}
+
+	/**
+	 * Help tabs on the page under Settings. MainWP hides them on its pages, see mainwp_help().
+	 *
+	 * @param WP_Screen $screen Current screen.
+	 */
+	public function help( $screen ) {
+		if ( ! is_object( $screen ) || ! isset( $screen->id ) || ! self::is_own_page( $screen->id ) || ! method_exists( $screen, 'add_help_tab' ) ) {
+			return;
+		}
+		foreach ( self::help_topics() as $id => $tab ) {
 			$html = '';
 			foreach ( $tab[1] as $paragraph ) {
 				$html .= '<p>' . esc_html( $paragraph ) . '</p>';
@@ -251,6 +260,22 @@ class Formexposed_MainWP {
 		$screen->set_help_sidebar(
 			'<p><strong>' . esc_html__( 'More information', 'formexposed-check-your-forms' ) . '</strong></p><p>' . self::fe_link( '/', 'formexposed.com' ) . '</p>'
 		);
+	}
+
+	/** The same help topics in the help sidebar of MainWP, only on the page of this extension. */
+	public function mainwp_help() {
+		$screen = get_current_screen();
+		if ( ! $screen || ! self::is_own_page( $screen->id ) ) {
+			return;
+		}
+		echo '<div class="fxm-help"><h2 class="ui header">' . esc_html__( 'formexposed portfolio', 'formexposed-check-your-forms' ) . '</h2>';
+		foreach ( self::help_topics() as $topic ) {
+			echo '<h3 class="ui small header">' . esc_html( $topic[0] ) . '</h3>';
+			foreach ( $topic[1] as $paragraph ) {
+				echo '<p>' . esc_html( $paragraph ) . '</p>';
+			}
+		}
+		echo '</div>';
 	}
 
 	public function action_links( $links ) {

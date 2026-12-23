@@ -11,6 +11,9 @@
 .fxm-notice a, .fxm-error a { margin-inline-start: 4px; }
 .fxm-section-title { margin: 20px 0 8px; font-size: 1.3em; }
 
+/* Help sidebar of MainWP: its button at the bottom is positioned over the text once the help is longer than the window. */
+.fxm-help ~ #mainwp-sticky-help-button { position: static !important; }
+
 /* Tone of a rating: text colour, tint and border share one value. */
 .fxm-tone-all { --fxm-tone: var(--fxm-accent); }
 .fxm-tone-exposed { --fxm-tone: var(--fxm-exposed); }
