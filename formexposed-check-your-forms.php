@@ -591,44 +591,94 @@ class Formexposed_MainWP {
 	}
 
 	public static function host_of( $url ) {
-		$h = strtolower( (string) wp_parse_url( (string) $url, PHP_URL_HOST ) );
+		$h = (string) wp_parse_url( (string) $url, PHP_URL_HOST );
+		$h = function_exists( 'mb_strtolower' ) ? mb_strtolower( $h, 'UTF-8' ) : strtolower( $h );
 		return preg_replace( '/^www\./', '', $h );
+	}
+
+	/**
+	 * Host name to compare: lower case, without "www.", domains with umlauts in the ASCII form (xn--…) that
+	 * formexposed.com uses. MainWP keeps the address the way it was typed in.
+	 */
+	private static function host_key( $host ) {
+		$h = self::host_of( 'https://' . $host );
+		if ( ! preg_match( '/[^\x20-\x7e]/', $h ) ) {
+			return $h;
+		}
+		$ascii = false;
+		if ( function_exists( 'idn_to_ascii' ) && defined( 'INTL_IDNA_VARIANT_UTS46' ) ) {
+			$ascii = idn_to_ascii( $h, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46 );
+		} elseif ( class_exists( '\WpOrg\Requests\IdnaEncoder' ) ) {
+			// Without the PHP extension "intl": the encoder WordPress uses for its own requests.
+			try {
+				$ascii = \WpOrg\Requests\IdnaEncoder::encode( $h );
+			} catch ( Exception $e ) {
+				$ascii = false;
+			}
+		}
+		return is_string( $ascii ) && '' !== $ascii ? $ascii : $h;
+	}
+
+	/**
+	 * Domains by host name. A host can be in the account more than once (in two workspaces, or with and without
+	 * "www."), so every entry is a list; the domain with the latest check comes first.
+	 */
+	private static function group_by_host( $domains ) {
+		$hosts = array();
+		foreach ( (array) $domains as $d ) {
+			if ( is_array( $d ) && isset( $d['hostname'] ) && '' !== (string) $d['hostname'] ) {
+				$h             = self::host_key( (string) $d['hostname'] );
+				$h             = '' !== $h ? $h : strtolower( (string) $d['hostname'] );
+				$hosts[ $h ][] = $d;
+			}
+		}
+		foreach ( $hosts as $h => $list ) {
+			if ( count( $list ) > 1 ) {
+				usort(
+					$list,
+					static function ( $a, $b ) {
+						return self::check_time( $b ) - self::check_time( $a );
+					}
+				);
+				$hosts[ $h ] = $list;
+			}
+		}
+		return $hosts;
 	}
 
 	/** Rows: every child site, with its formexposed domain if there is one; then the formexposed domains without a child site. */
 	public function rows( $domains, $sites ) {
-		$by_host = array();
-		foreach ( (array) $domains as $d ) {
-			if ( isset( $d['hostname'] ) && '' !== (string) $d['hostname'] ) {
-				$by_host[ preg_replace( '/^www\./', '', strtolower( (string) $d['hostname'] ) ) ] = $d;
-			}
-		}
+		$by_host = self::group_by_host( $domains );
 		$rows    = array();
 		$matched = array();
 		foreach ( (array) $sites as $s ) {
-			$h = self::host_of( isset( $s['url'] ) ? $s['url'] : '' );
-
-			$rows[] = array(
-				'name' => isset( $s['name'] ) && '' !== (string) $s['name'] ? (string) $s['name'] : $h,
-				'host' => $h,
-				'id'   => isset( $s['id'] ) ? (int) $s['id'] : 0,
-				'd'    => isset( $by_host[ $h ] ) ? $by_host[ $h ] : null,
-			);
-
-			$matched[ $h ] = true;
+			$h   = self::host_of( isset( $s['url'] ) ? $s['url'] : '' );
+			$key = self::host_key( $h );
+			// One row per domain, so a host in two workspaces shows both results.
+			foreach ( isset( $by_host[ $key ] ) ? $by_host[ $key ] : array( null ) as $d ) {
+				$rows[] = array(
+					'name' => isset( $s['name'] ) && '' !== (string) $s['name'] ? (string) $s['name'] : $h,
+					'host' => $h,
+					'id'   => isset( $s['id'] ) ? (int) $s['id'] : 0,
+					'd'    => $d,
+				);
+			}
+			$matched[ $key ] = true;
 		}
 		// Removed only after the loop: several child sites on one host (sub-folder installs) all get the domain.
 		foreach ( array_keys( $matched ) as $h ) {
 			unset( $by_host[ $h ] );
 		}
-		foreach ( $by_host as $h => $d ) {
-			$rows[] = array(
-				'name'    => ! empty( $d['label'] ) ? (string) $d['label'] : $h,
-				'host'    => $h,
-				'id'      => 0,
-				'd'       => $d,
-				'only_fe' => true,
-			);
+		foreach ( $by_host as $h => $list ) {
+			foreach ( $list as $d ) {
+				$rows[] = array(
+					'name'    => ! empty( $d['label'] ) ? (string) $d['label'] : $h,
+					'host'    => $h,
+					'id'      => 0,
+					'd'       => $d,
+					'only_fe' => true,
+				);
+			}
 		}
 		foreach ( $rows as $i => $r ) {
 			$rows[ $i ]['key'] = self::classify( $r['d'] );
@@ -695,7 +745,23 @@ class Formexposed_MainWP {
 
 	/** Unix time of the last check of a domain, 0 when unknown. */
 	private static function check_time( $d ) {
-		return $d && ! empty( $d['last_check'] ) ? max( 0, (int) strtotime( (string) $d['last_check'] ) ) : 0;
+		return $d && ! empty( $d['last_check'] ) ? self::time_of( (string) $d['last_check'] ) : 0;
+	}
+
+	/**
+	 * Unix time of a date from the API, 0 when it is none. formexposed.com sends the local time of its server
+	 * ("2026-12-24 01:00:54", Europe/Warsaw) without a time zone; a date with a time zone keeps its own.
+	 */
+	private static function time_of( $date ) {
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}/', $date ) ) {
+			return 0;
+		}
+		try {
+			$time = new DateTimeImmutable( $date, new DateTimeZone( 'Europe/Warsaw' ) );
+		} catch ( Exception $e ) {
+			return 0;
+		}
+		return max( 0, $time->getTimestamp() );
 	}
 
 	/**
@@ -705,7 +771,7 @@ class Formexposed_MainWP {
 	 * @param string $last_check Date from the API.
 	 */
 	private static function last_check_cell( $last_check ) {
-		$time = '' !== (string) $last_check ? (int) strtotime( (string) $last_check ) : 0;
+		$time = self::time_of( (string) $last_check );
 		if ( $time <= 0 ) {
 			echo '<span class="fxm-muted">–</span>';
 			return;
@@ -780,32 +846,35 @@ class Formexposed_MainWP {
 
 	/**
 	 * Key figures of the portfolio: average risk, problems, blocked bots, checks older than 30 days and, when
-	 * formexposed.com says so, sites without monitoring.
+	 * formexposed.com says so, sites without monitoring. Counted per domain, not per row: several child sites on
+	 * one host share one check.
 	 *
-	 * @param array $rows Rows of the table.
+	 * @param array $domains Domains of the account.
 	 */
-	private static function kpis( $rows ) {
+	private static function kpis( $domains ) {
 		$scores  = array();
 		$probs   = 0;
 		$bots    = 0;
 		$stale   = 0;
 		$off     = 0;
 		$watched = 0;
-		foreach ( $rows as $r ) {
-			if ( ! $r['d'] ) {
-				continue;
+		foreach ( self::group_by_host( $domains ) as $list ) {
+			$blocked = 0;
+			foreach ( $list as $d ) {
+				if ( isset( $d['score'] ) && null !== $d['score'] ) {
+					$scores[] = min( 100, (int) $d['score'] );
+				}
+				$probs += isset( $d['problems'] ) ? (int) $d['problems'] : 0;
+				// Blocked bots belong to the host: a second entry of the same host repeats the number.
+				$blocked = max( $blocked, isset( $d['bots_blocked_30d'] ) ? (int) $d['bots_blocked_30d'] : 0 );
+				$time    = self::check_time( $d );
+				$stale  += $time > 0 && time() - $time > 30 * DAY_IN_SECONDS ? 1 : 0;
+				if ( ! empty( $d['monitoring'] ) ) {
+					++$watched;
+					$off += 'off' === $d['monitoring'] ? 1 : 0;
+				}
 			}
-			if ( isset( $r['d']['score'] ) && null !== $r['d']['score'] ) {
-				$scores[] = min( 100, (int) $r['d']['score'] );
-			}
-			$probs += isset( $r['d']['problems'] ) ? (int) $r['d']['problems'] : 0;
-			$bots  += isset( $r['d']['bots_blocked_30d'] ) ? (int) $r['d']['bots_blocked_30d'] : 0;
-			$time   = self::check_time( $r['d'] );
-			$stale += $time > 0 && time() - $time > 30 * DAY_IN_SECONDS ? 1 : 0;
-			if ( ! empty( $r['d']['monitoring'] ) ) {
-				++$watched;
-				$off += 'off' === $r['d']['monitoring'] ? 1 : 0;
-			}
+			$bots += $blocked;
 		}
 		$avg  = $scores ? (int) round( array_sum( $scores ) / count( $scores ) ) : null;
 		$note = '';
@@ -1026,7 +1095,7 @@ class Formexposed_MainWP {
 				</p></div>
 				<?php endif; ?>
 				<?php $this->summary( $count, count( $rows ) ); ?>
-				<?php self::kpis( $rows ); ?>
+				<?php self::kpis( $data['list'] ); ?>
 				<?php self::landscape( $rows ); ?>
 			<h2 class="fxm-section-title"><?php esc_html_e( 'Sites', 'formexposed-check-your-forms' ); ?></h2>
 			<div class="fxm-toolbar">
@@ -1062,6 +1131,7 @@ class Formexposed_MainWP {
 						data-fxm-monitoring="<?php echo esc_attr( $d && ! empty( $d['monitoring'] ) ? $monitoring[ $d['monitoring'] ] : '' ); ?>"
 						data-fxm-score="<?php echo esc_attr( $d && isset( $d['score'] ) && null !== $d['score'] ? (string) min( 100, (int) $d['score'] ) : '' ); ?>"
 						data-fxm-time="<?php echo esc_attr( $time > 0 ? (string) $time : '' ); ?>"
+						data-fxm-day="<?php echo esc_attr( $time > 0 ? wp_date( 'Y-m-d', $time ) : '' ); ?>"
 						data-fxm-problems="<?php echo esc_attr( $d && isset( $d['problems'] ) && null !== $d['problems'] ? (string) (int) $d['problems'] : '' ); ?>"
 						data-fxm-bots="<?php echo esc_attr( $d && isset( $d['bots_blocked_30d'] ) && null !== $d['bots_blocked_30d'] ? (string) (int) $d['bots_blocked_30d'] : '' ); ?>">
 						<th scope="row" class="fxm-site" data-label="<?php esc_attr_e( 'Site', 'formexposed-check-your-forms' ); ?>">
@@ -1243,15 +1313,13 @@ class Formexposed_MainWP {
 
 	/* ----- MainWP: widgets and the Manage Sites column. They read only the stored list. ----- */
 
-	/** Domains of the stored list by host name (without "www."), built once per request. */
+	/** Domain of the stored list with the latest check per host name, built once per request. */
 	private function stored_by_host() {
 		if ( null === $this->by_host ) {
 			$this->by_host = array();
 			$stored        = self::stored();
-			foreach ( $stored ? $stored['list'] : array() as $d ) {
-				if ( is_array( $d ) && ! empty( $d['hostname'] ) ) {
-					$this->by_host[ preg_replace( '/^www\./', '', strtolower( (string) $d['hostname'] ) ) ] = $d;
-				}
+			foreach ( self::group_by_host( $stored ? $stored['list'] : array() ) as $h => $list ) {
+				$this->by_host[ $h ] = $list[0];
 			}
 		}
 		return $this->by_host;
@@ -1355,7 +1423,7 @@ class Formexposed_MainWP {
 			}
 		}
 		$hosts = $this->stored_by_host();
-		$host  = $site ? self::host_of( $site['url'] ) : '';
+		$host  = $site ? self::host_key( self::host_of( $site['url'] ) ) : '';
 		$d     = '' !== $host && isset( $hosts[ $host ] ) ? $hosts[ $host ] : null;
 		echo '<div class="mainwp-scrolly-overflow">';
 		if ( ! $stored ) {
@@ -1414,10 +1482,10 @@ class Formexposed_MainWP {
 			return $item;
 		}
 		$hosts = $this->stored_by_host();
-		if ( ! $hosts ) {
+		if ( ! $hosts && ! self::stored() ) {
 			return $item;
 		}
-		$host   = self::host_of( (string) $item['url'] );
+		$host   = self::host_key( self::host_of( (string) $item['url'] ) );
 		$d      = isset( $hosts[ $host ] ) ? $hosts[ $host ] : null;
 		$key    = self::classify( $d );
 		$colour = self::key_colour( $key );

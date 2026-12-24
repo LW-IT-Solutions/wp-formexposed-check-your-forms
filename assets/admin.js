@@ -417,7 +417,6 @@
 					return;
 				}
 				var link = row.querySelector( '.fxm-report a' );
-				var time = parseInt( row.getAttribute( 'data-fxm-time' ), 10 );
 				lines.push( line( [
 					row.getAttribute( 'data-fxm-name' ),
 					row.getAttribute( 'data-fxm-host' ),
@@ -425,7 +424,7 @@
 					'1' === row.getAttribute( 'data-fxm-in-mainwp' ) ? text.yes : text.no,
 					row.getAttribute( 'data-fxm-label' ),
 					row.getAttribute( 'data-fxm-score' ),
-					time ? new Date( time * 1000 ).toISOString().slice( 0, 10 ) : '',
+					row.getAttribute( 'data-fxm-day' ), // the day shown on the page (time zone of the site)
 					row.getAttribute( 'data-fxm-monitoring' ),
 					row.getAttribute( 'data-fxm-problems' ),
 					row.getAttribute( 'data-fxm-bots' ),
@@ -435,7 +434,9 @@
 			var blob = new Blob( [ '\ufeff' + lines.join( '\r\n' ) ], { type: 'text/csv;charset=utf-8' } );
 			var a = el( 'a' );
 			a.href = URL.createObjectURL( blob );
-			a.download = 'formexposed-portfolio-' + new Date().toISOString().slice( 0, 10 ) + '.csv';
+			var now = new Date();
+			var today = [ now.getFullYear(), ( '0' + ( now.getMonth() + 1 ) ).slice( -2 ), ( '0' + now.getDate() ).slice( -2 ) ].join( '-' );
+			a.download = 'formexposed-portfolio-' + today + '.csv';
 			document.body.appendChild( a );
 			a.click();
 			window.setTimeout( function () {
